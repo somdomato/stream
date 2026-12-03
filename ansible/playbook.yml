@@ -115,9 +115,12 @@
         group: liquidsoap
         mode: "0755"
 
+    # Mesmo template usado pelo playbook do repo somdomato (fonte das
+    # variáveis: ../.env de lá — api_http_port, radio_internal_token,
+    # harbor_password, icecast_source_password e domain).
     - name: Alterar as configurações do LiquidSoap
-      ansible.builtin.copy:
-        src: "etc/liquidsoap/somdomato.liq"
+      ansible.builtin.template:
+        src: "etc/liquidsoap/somdomato.liq.j2"
         dest: "/etc/liquidsoap/somdomato.liq"
         owner: liquidsoap
         group: liquidsoap

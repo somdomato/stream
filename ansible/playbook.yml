@@ -16,8 +16,9 @@
 #      reinicia o Liquidsoap SÓ se o arquivo mudou (com backup do anterior).
 #
 # Variáveis: o mesmo .env do somdomato (por padrão ../somdomato/.env ao lado
-# deste repo; para usar outro: -e sdm_env_file=/caminho/.env). Sem ele o
-# playbook para antes de alterar qualquer coisa.
+# deste repo; no servidor, /etc/default/somdomato-liquidsoap; para usar outro:
+# -e sdm_env_file=/caminho/.env). Sem ele o playbook para antes de alterar
+# qualquer coisa.
 
 - name: Deploy do Liquidsoap (Som do Mato)
   hosts: all
@@ -25,7 +26,11 @@
   remote_user: root
 
   vars:
-    sdm_env_file: "{{ playbook_dir }}/../../somdomato/.env"
+    # Na máquina de dev: ../somdomato/.env ao lado deste repo. No servidor
+    # (deploy pelo GitHub Actions, --connection=local) esse arquivo não existe;
+    # usa /etc/default/somdomato-liquidsoap, gerado pelo playbook do somdomato.
+    sdm_env_repo_file: "{{ playbook_dir }}/../../somdomato/.env"
+    sdm_env_file: "{{ sdm_env_repo_file if sdm_env_repo_file is file else '/etc/default/somdomato-liquidsoap' }}"
 
   pre_tasks:
     # ---------------------------------------------------------------

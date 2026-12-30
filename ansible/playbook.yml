@@ -108,7 +108,7 @@
         group: liquidsoap
         # Mesmo modo do repo somdomato, senão os dois playbooks ficariam
         # trocando a permissão e reiniciando o Liquidsoap a cada execução.
-        mode: "0644"
+        mode: "0640"
         backup: true
       notify: Reiniciar Liquidsoap
 

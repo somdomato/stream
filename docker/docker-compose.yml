@@ -5,7 +5,7 @@
 #   cd stream
 #   docker compose -f docker/docker-compose.yml up -d
 #
-# Portas expostas no host:
+# Portas expostas só no próprio host (as senhas daqui são de teste):
 #   8000 → Icecast (stream HTTP)
 #   8010 → Liquidsoap Harbor (broadcast ao vivo)
 
@@ -14,7 +14,7 @@ services:
     container_name: stream-icecast
     image: moul/icecast
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     environment:
       - ICECAST_SOURCE_PASSWORD=hackme
       - ICECAST_ADMIN_PASSWORD=hackmeagain
@@ -36,7 +36,7 @@ services:
       context: ..
       dockerfile: docker/Dockerfile.liquidsoap
     ports:
-      - "8010:8010"
+      - "127.0.0.1:8010:8010"
     volumes:
       - type: bind
         source: ./somdomato.docker.liq

@@ -12,20 +12,33 @@ settings.log.level := 3
 # Input ao vivo (DJ broadcast)
 live = input.harbor("aovivo", port=8010, user="dj", password="hackme")
 
+# Escapa aspas/barras para os valores entre aspas do protocolo annotate:.
+def annotate_value(s) =
+  s = string.replace(pattern="\\\\", fun (_) -> "\\\\", s)
+  string.replace(pattern="\"", fun (_) -> "\\\"", s)
+end
+
 # Próxima música via API do Next.js
 def next()
   def request_function() =
-    result = process.read.lines("curl -sf http://nextjs:3000/api/music")
-    json = list.hd(default="", result)
-
-    path = list.hd(default="", process.read.lines("echo '#{json}' | jq -r '.path'"))
-    title = list.hd(default="", process.read.lines("echo '#{json}' | jq -r '.title'"))
-    artist = list.hd(default="", process.read.lines("echo '#{json}' | jq -r '.artist'"))
-
-    log("Próxima música: #{path}")
-
-    uri = "annotate:title=\"#{title}\",artist=\"#{artist}\":#{path}"
-    request.create(uri)
+    resp = http.get(timeout=10., "http://nextjs:3000/api/music")
+    # JSON lido pelo próprio Liquidsoap: passar título/artista por um shell
+    # deixaria uma tag com aspas executar comandos.
+    try
+      let json.parse (track : {path?: string, title?: string, artist?: string}) = resp
+      path = track.path ?? ""
+      if path == "" then
+        null()
+      else
+        title = annotate_value(track.title ?? "")
+        artist = annotate_value(track.artist ?? "")
+        log("Próxima música: #{path}")
+        request.create("annotate:title=\"#{title}\",artist=\"#{artist}\":#{path}")
+      end
+    catch err do
+      log("Resposta inválida da API: #{err}")
+      null()
+    end
   end
   request.dynamic(id="next_track", request_function)
 end

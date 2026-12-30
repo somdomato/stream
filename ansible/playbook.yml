@@ -4,21 +4,19 @@
 # ATENÇÃO — quem manda na produção é o playbook do repo somdomato
 # (../somdomato/ansible/playbook.yml): ele instala os pacotes e cria os
 # usuários, e gera a config do Icecast, as units do systemd e os sites do Nginx.
-# Este playbook NÃO mexe nesses arquivos. As cópias antigas que ficavam aqui
-# (somdomato.xml com senhas fixas, units sem Group=/Requires=, um site do Nginx
-# duplicado e o hook do LetsEncrypt com chown icecast2:icecast2) reverteriam a
-# produção e derrubariam a rádio.
+# Este playbook NÃO mexe nesses arquivos.
 #
 # O que ele faz:
 #   1. Confere, sem alterar nada, que o servidor já foi provisionado pelo repo
 #      somdomato (usuário, diretório e unit existem).
-#   2. Renderiza o somdomato.liq com as variáveis do .env do somdomato e
+#   2. Renderiza o somdomato.liq com as variáveis em uso no servidor e
 #      reinicia o Liquidsoap SÓ se o arquivo mudou (com backup do anterior).
 #
-# Variáveis: o mesmo .env do somdomato (por padrão ../somdomato/.env ao lado
-# deste repo; no servidor, /etc/default/somdomato-liquidsoap; para usar outro:
-# -e sdm_env_file=/caminho/.env). Sem ele o playbook para antes de alterar
-# qualquer coisa.
+# Variáveis: /etc/default/somdomato-liquidsoap, no servidor, gerado pelo
+# playbook do somdomato junto com a config do Icecast. O ../somdomato/.env local
+# não serve de padrão: uma senha trocada nele e ainda não provisionada faria o
+# Icecast recusar o Liquidsoap (rádio fora do ar). Para usar um arquivo local
+# mesmo assim: -e sdm_env_file=/caminho/.env.
 
 - name: Deploy do Liquidsoap (Som do Mato)
   hosts: all
@@ -26,38 +24,47 @@
   remote_user: root
 
   vars:
-    # Na máquina de dev: ../somdomato/.env ao lado deste repo. No servidor
-    # (deploy pelo GitHub Actions, --connection=local) esse arquivo não existe;
-    # usa /etc/default/somdomato-liquidsoap, gerado pelo playbook do somdomato.
-    sdm_env_repo_file: "{{ playbook_dir }}/../../somdomato/.env"
-    sdm_env_file: "{{ sdm_env_repo_file if sdm_env_repo_file is file else '/etc/default/somdomato-liquidsoap' }}"
+    sdm_env_server_file: /etc/default/somdomato-liquidsoap
+    sdm_env_origem: "{{ sdm_env_file | default(sdm_env_server_file) }}"
 
   pre_tasks:
     # ---------------------------------------------------------------
-    # Variáveis (lidas na máquina de controle, nada muda no servidor)
+    # Variáveis (só leitura)
     # ---------------------------------------------------------------
-    - name: Conferir se o .env do somdomato existe
-      ansible.builtin.assert:
-        that: sdm_env_file is file
-        fail_msg: >-
-          Não encontrei {{ sdm_env_file }}. Ele traz api_http_port,
-          radio_internal_token, harbor_password, icecast_source_password e
-          domain. Informe o caminho com -e sdm_env_file=/caminho/.env.
-          Nenhuma alteração foi feita.
-        quiet: true
+    - name: Ler as variáveis em uso no servidor
+      ansible.builtin.slurp:
+        src: "{{ sdm_env_server_file }}"
+      register: sdm_env_servidor
+      when: sdm_env_file is not defined
+      no_log: true
 
-    - name: Carregar o .env do somdomato
+    - name: Carregar as variáveis
       ansible.builtin.set_fact:
         sdm_env: "{{ sdm_env | default({}) | combine({item.split('=', 1)[0]: item.split('=', 1)[1]}) }}"
-      loop: "{{ lookup('ansible.builtin.file', sdm_env_file).splitlines() | select('match', '^[A-Za-z_][A-Za-z0-9_]*=') | list }}"
-      loop_control:
-        label: "{{ item.split('=')[0] }}"
+      loop: "{{ sdm_env_texto.splitlines() | select('match', '^[A-Za-z_][A-Za-z0-9_]*=') | list }}"
+      vars:
+        sdm_env_texto: >-
+          {{ lookup('ansible.builtin.file', sdm_env_file) if sdm_env_file is defined
+             else (sdm_env_servidor.content | b64decode) }}
       no_log: true
 
     - name: Conferir se o .env tem todas as variáveis do template
       ansible.builtin.assert:
         that: "sdm_env[item] | default('') | length > 0"
-        fail_msg: "{{ item }} ausente ou vazia em {{ sdm_env_file }}. Nenhuma alteração foi feita."
+        fail_msg: "{{ item }} ausente ou vazia em {{ sdm_env_origem }}. Nenhuma alteração foi feita."
+        quiet: true
+      loop: [DOMAIN, API_HTTP_PORT, RADIO_INTERNAL_TOKEN, HARBOR_PASSWORD, ICECAST_SOURCE_PASSWORD]
+
+    # Os valores entram entre aspas no script .liq: aspas, barra invertida ou
+    # #{...} virariam código do Liquidsoap. hackme é a senha pública de exemplo.
+    - name: Recusar valores inseguros no .env
+      ansible.builtin.assert:
+        that:
+          - sdm_env[item] is not search('["\\\\\s]|#\{')
+          - sdm_env[item] is not match('hackme')
+        fail_msg: >-
+          {{ item }} em {{ sdm_env_origem }} usa a senha de exemplo (hackme) ou
+          contém aspas, barra invertida, espaço ou #{. Nenhuma alteração foi feita.
         quiet: true
       loop: [DOMAIN, API_HTTP_PORT, RADIO_INTERNAL_TOKEN, HARBOR_PASSWORD, ICECAST_SOURCE_PASSWORD]
 
@@ -96,6 +103,23 @@
       loop: "{{ sdm_paths.results }}"
       loop_control:
         label: "{{ item.item }}"
+
+    - name: Ler a config do Icecast em uso
+      ansible.builtin.slurp:
+        src: /etc/icecast2/somdomato.xml
+      register: sdm_icecast_xml
+      no_log: true
+
+    - name: Parar se o Icecast usa outra senha de source
+      ansible.builtin.assert:
+        that: >-
+          ('<source-password>' ~ icecast_source_password ~ '</source-password>')
+          in (sdm_icecast_xml.content | b64decode)
+        fail_msg: >-
+          A senha de source em {{ sdm_env_origem }} não é a do Icecast em uso; a
+          rádio sairia do ar. Rode antes, no repo somdomato:
+          make provision-tags TAGS=streaming. Nenhuma alteração foi feita.
+        quiet: true
 
   tasks:
     # O template é o mesmo do repo somdomato; se não houver diferença,

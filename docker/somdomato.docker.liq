@@ -4,7 +4,7 @@
 #   - API Next.js: nextjs:3000 (Docker DNS) em vez de localhost:3000
 #   - Icecast host: icecast (Docker DNS) em vez de localhost
 
-settings.init.allow_root := true
+settings.init.allow_root := false
 settings.harbor.bind_addrs := ["0.0.0.0"]
 settings.log.stdout := true
 settings.log.level := 3

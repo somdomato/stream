@@ -50,8 +50,8 @@ Isso sobe o Next.js (`somdomato/`), Icecast e Liquidsoap (configs de `stream/doc
 
 | Arquivo | Equivalente produção |
 |---------|----------------------|
-| `docker/icecast.docker.xml` | `ansible/etc/icecast2/somdomato.xml` |
-| `docker/somdomato.docker.liq` | `ansible/etc/liquidsoap/somdomato.liq` |
+| `docker/icecast.docker.xml` | `ansible/etc/icecast/somdomato.xml.j2` (repo somdomato) |
+| `docker/somdomato.docker.liq` | `ansible/etc/liquidsoap/somdomato.liq.j2` |
 
 Diferenças do Docker vs produção:
 

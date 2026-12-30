@@ -5,12 +5,22 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
+# Dois deploys simultâneos gravariam os mesmos arquivos na VPS.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
 jobs:
   deploy:
     name: deploy
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
       - name: Copy site via SSH with Password
         uses: appleboy/scp-action@ff85246acaad7bdce478db94a363cd2bf7c90345 # v1.0.0
         with:
@@ -18,7 +28,10 @@ jobs:
           username: ${{ secrets.SSH_USER }}
           password: ${{ secrets.SSH_PASS }}
           port: ${{ secrets.SSH_PORT }}
-          source: "."
+          # Sem o secret SSH_FINGERPRINT a chave do servidor NÃO é verificada.
+          fingerprint: ${{ secrets.SSH_FINGERPRINT }}
+          # Só o que scripts/ansible.sh usa; "." enviaria também o .git.
+          source: "ansible.cfg,ansible,scripts"
           target: ${{ secrets.PROJECT_PATH }}
 
   build:
@@ -32,6 +45,8 @@ jobs:
           username: root
           password: ${{ secrets.SSH_PASS }}
           port: ${{ secrets.SSH_PORT }}
+          fingerprint: ${{ secrets.SSH_FINGERPRINT }}
           script: |
-            cd ${{ secrets.PROJECT_PATH }}
+            set -eu
+            cd "${{ secrets.PROJECT_PATH }}"
             bash scripts/ansible.sh
